@@ -10,12 +10,17 @@ import { StockService } from './stock.service.js';
 import { TaskPlannerService, taskTemplateFields } from './task-planner.service.js';
 import { bookTemplateFormats } from './book-template.js';
 import { defaultBookView } from './book-view.schema.js';
+import { domesticTemplates, TEMPLATE_GROUPS, templateGroupName, type TemplateGroup } from './domestic-templates.js';
+import { createDomesticCollection } from './domestic-template.setup.js';
 
 @ObjectType()
 class StarterTemplate {
   @Field() id!: string;
   @Field() name!: string;
   @Field() description!: string;
+  /** T58: theme the template belongs to (start, home, family, money, life, learn, work) and its translated name. */
+  @Field() group!: string;
+  @Field() groupName!: string;
   /** Whether a collection made from this template starts with calculations and statistics. */
   @Field() calculations!: boolean;
 }
@@ -24,6 +29,9 @@ type Request = { headers: { authorization?: string } };
 type TemplateField = { name: string; kind: FieldKind; options?: string[]; unit?: string; face?: 'FRONT' | 'BACK' };
 type TemplateFormat = { name: string; color: string; fields: TemplateField[]; objectModel?: boolean; sensitivity?: SensitivityLevel };
 type TemplateDefinition = { id: string; name: string; description: string; formats: TemplateFormat[]; layout?: 'TASKS' | 'CALENDAR' };
+
+/** T58: theme of each original template in the "Create a collection" list. */
+const GROUP_OF: Record<string, TemplateGroup> = { blank: 'start', notes: 'start', capture: 'start', links: 'start', tasks: 'start', agenda: 'start', expenses: 'money', kt_personal: 'money', fitness: 'life', cards: 'learn', book: 'learn', shop: 'work', science: 'work', weather: 'work', health: 'work', machine: 'work' };
 
 function templates(language: string): TemplateDefinition[] {
   const fr = language === 'fr';
@@ -84,12 +92,18 @@ export class StarterTemplateResolver {
 
   @Query(() => [StarterTemplate])
   starterTemplates(@Args('language', { type: () => String, nullable: true }) language?: string): StarterTemplate[] {
-    return templates(language ?? 'en').map(({ id, name, description }) => ({ id, name, description, calculations: calculationsByDefault(id) }));
+    const fr = language === 'fr';
+    const listed = [...templates(language ?? 'en').map(({ id, name, description }) => ({ id, name, description, group: GROUP_OF[id] ?? 'work' })), ...domesticTemplates(fr).map(({ id, name, description, group }) => ({ id, name, description, group }))];
+    // Stable sort: by theme, keeping each theme's own order ("Start from scratch" stays first).
+    return listed.map((item, index) => ({ item, index })).sort((a, b) => TEMPLATE_GROUPS.indexOf(a.item.group) - TEMPLATE_GROUPS.indexOf(b.item.group) || a.index - b.index)
+      .map(({ item }) => ({ ...item, groupName: templateGroupName(item.group, fr), calculations: calculationsByDefault(item.id) }));
   }
 
   @Mutation(() => Collection)
   async createCollectionFromTemplate(@Args('templateId') templateId: string, @Args('name') name: string, @Args('language', { type: () => String, nullable: true }) language: string | undefined, @Args('timeZone', { type: () => String, nullable: true }) timeZone: string | undefined, @Context('req') request: Request, @Args('calculations', { type: () => Boolean, nullable: true, description: 'Calculations and statistics; the template decides when not given' }) calculations?: boolean): Promise<Collection> {
     const ownerId = (await this.auth.currentUser(request.headers.authorization)).id;
+    const domestic = domesticTemplates(language === 'fr').find((item) => item.id === templateId);
+    if (domestic) return createDomesticCollection({ collections: this.collections, stock: this.stock, planner: this.planner, collectionModel: this.collectionModel }, domestic, name, ownerId, { language, timeZone, calculations: calculations ?? calculationsByDefault(domestic.id) });
     const template = templates(language ?? 'en').find((item) => item.id === templateId);
     if (!template) throw new BadRequestException('Unknown template');
     let collection = await this.collections.create({ name, formats: template.formats }, ownerId);

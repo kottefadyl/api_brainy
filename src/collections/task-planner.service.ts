@@ -10,6 +10,7 @@ import { occurrences, repeatLabels, validDay, weekdayLabels, dayDiff, occursOn, 
 import { TaskAgenda, TaskPlanner } from './task-planner.schema.js';
 import { localDate, localTime, validTimeZone } from './time_math.js';
 import { taskRule } from './task-planner.rule.js';
+import { plannerTemplate } from './task-planner.rules.js';
 import { ReminderService } from './reminder.service.js';
 
 type TemplateField = { name: string; kind: FieldKind; options?: string[]; unit?: string };
@@ -50,7 +51,7 @@ export class TaskPlannerService {
     const ids = names.map((field) => byName(field.name, field.kind));
     if (ids.slice(0, 7).some((id) => !id)) throw new BadRequestException('The task data format misses planner fields');
     const planner: TaskPlanner = { formatId, doneFieldId: ids[1]!, startFieldId: ids[2]!, endFieldId: ids[3]!, repeatFieldId: ids[4]!, intervalFieldId: ids[5]!, weekdaysFieldId: ids[6]!, completedFieldId: ids[7], estimateFieldId: ids[8], spentFieldId: ids[9] };
-    await this.collectionModel.updateOne({ _id: collectionId }, { $set: { taskPlanner: planner, templateId: 'tasks' } }).exec();
+    await this.collectionModel.updateOne({ _id: collectionId }, { $set: { taskPlanner: planner, templateId: plannerTemplate(collection.templateId) ? collection.templateId : 'tasks' } }).exec();
     let updated = await this.collections.one(collectionId, ownerId);
     const view = (name: string, layout: string) => ({ name, layout, formatIds: [formatId], columnFieldIds: format.fields.map((field) => field.id), sort: 'NEWEST', groupByFormat: false });
     if (!updated.savedViews.some((item) => item.layout === 'TASK_DAY')) updated = await this.collections.saveView(collectionId, ownerId, view(fr ? 'Tâches du jour' : 'Tasks by day', 'TASK_DAY'));
@@ -107,7 +108,7 @@ export class TaskPlannerService {
   private async context(collectionId: string, userId: string, role: CollectionRole) {
     const collection = await this.collections.one(collectionId, userId);
     this.collaboration.checkAccess(collection, userId, role);
-    if (!collection.taskPlanner || collection.templateId !== 'tasks') throw new NotFoundException('Task planner not found');
+    if (!collection.taskPlanner || !plannerTemplate(collection.templateId)) throw new NotFoundException('Task planner not found');
     return { collection, planner: collection.taskPlanner };
   }
 

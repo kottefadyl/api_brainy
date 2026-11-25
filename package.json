@@ -37,7 +37,8 @@
     "smoke:format-choices": "node --env-file-if-exists=.env scripts/format-choices-smoke.mjs",
     "smoke:flash-cards": "node --env-file-if-exists=.env scripts/flash-cards-smoke.mjs",
     "smoke:card-progress": "node --env-file-if-exists=.env scripts/card-progress-smoke.mjs",
-    "smoke:admin": "node --env-file-if-exists=.env scripts/admin-smoke.mjs"
+    "smoke:admin": "node --env-file-if-exists=.env scripts/admin-smoke.mjs",
+    "smoke:domestic-templates": "node --env-file-if-exists=.env scripts/domestic-templates-smoke.mjs"
   },
   "dependencies": {
     "@apollo/server": "^5.0.0",

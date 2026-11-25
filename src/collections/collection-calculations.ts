@@ -9,7 +9,7 @@ import { AuthService } from '../auth/auth.service.js';
 import { Collection } from './collection.schema.js';
 
 /** Templates about money, stock or performance start with calculations on; the others start simple. */
-export const CALCULATION_TEMPLATES = new Set(['expenses', 'kt_personal', 'shop', 'fitness']);
+export const CALCULATION_TEMPLATES = new Set(['expenses', 'kt_personal', 'shop', 'fitness', 'pantry', 'budget', 'debts', 'valuables', 'car']);
 export const calculationsByDefault = (templateId?: string | null): boolean => !!templateId && CALCULATION_TEMPLATES.has(templateId);
 
 type Request = { headers: { authorization?: string } };

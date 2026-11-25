@@ -1878,6 +1878,8 @@ input StartLargeFileUploadInput {
 type StarterTemplate {
   calculations: Boolean!
   description: String!
+  group: String!
+  groupName: String!
   id: String!
   name: String!
 }

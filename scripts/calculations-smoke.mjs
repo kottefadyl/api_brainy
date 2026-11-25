@@ -15,7 +15,7 @@ try {
   const awa = await register('Awa');
   const bruno = await register('Bruno');
   const templates = data(await call('query{starterTemplates(language:"en"){id calculations}}')).starterTemplates;
-  assert.deepEqual(templates.filter((item) => item.calculations).map((item) => item.id).sort(), ['expenses', 'fitness', 'kt_personal', 'shop']);
+  assert.deepEqual(templates.filter((item) => item.calculations).map((item) => item.id).sort(), ['budget', 'car', 'debts', 'expenses', 'fitness', 'kt_personal', 'pantry', 'shop', 'valuables']);
   const fromTemplate = (id, calculations) => call(`mutation($c:Boolean){createCollectionFromTemplate(templateId:"${id}",name:"T",language:"en",calculations:$c){id calculations}}`, { c: calculations }, awa.token).then((result) => data(result).createCollectionFromTemplate);
   assert.equal((await fromTemplate('expenses')).calculations, true, 'money templates start with calculations');
   assert.equal((await fromTemplate('notes')).calculations, false, 'simple templates start without');
