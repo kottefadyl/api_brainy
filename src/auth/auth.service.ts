@@ -16,7 +16,8 @@ import { User } from './user.schema.js';
 
 const scrypt = promisify(scryptCallback);
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const tokenLifetimeSeconds = 60 * 60 * 24 * 7;
+/** A session lasts 30 days after it was last renewed; the clients renew it while the person uses Brainy. */
+const tokenLifetimeSeconds = 60 * 60 * 24 * 30;
 
 @Injectable()
 export class AuthService {
@@ -149,6 +150,12 @@ export class AuthService {
     return user;
   }
 
+  /** A fresh 30-day token for a valid session, so a person who keeps using Brainy is never signed out. */
+  async renewSession(authorization?: string): Promise<AuthPayload> {
+    const user = await this.currentUser(authorization);
+    return { user, token: this.sign(user.id) };
+  }
+
   /** A blocked account is refused everywhere, with a message the clients translate. */
   private assertNotBlocked(user: User): void {
     if (user.blocked) throw new UnauthorizedException('This account is blocked. Contact the Brainy administrator');
@@ -247,6 +254,7 @@ export class AuthService {
     const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
     const payload = Buffer.from(JSON.stringify({
       sub: userId,
+      iat: Math.floor(Date.now() / 1000),
       exp: Math.floor(Date.now() / 1000) + tokenLifetimeSeconds,
     })).toString('base64url');
     const body = `${header}.${payload}`;

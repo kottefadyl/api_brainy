@@ -1404,6 +1404,7 @@ type Mutation {
   removeCollectionMember(collectionId: String!, memberUserId: String!): Collection!
   removeCollectionRelation(collectionId: String!, relationId: String!): Boolean!
   renameCollection(id: String!, name: String!): Collection!
+  renewSession: AuthPayload!
 
   """Forgets my review history in this collection; the cards stay."""
   resetCardReviews(collectionId: String!): Boolean!

@@ -24,6 +24,12 @@ export class AuthResolver {
     return this.auth.loginWithGoogle(firebaseIdToken);
   }
 
+  /** Exchanges a valid session for a fresh one (clients call it at most about once a day). */
+  @Mutation(() => AuthPayload)
+  renewSession(@Context('req') request: GraphqlRequest): Promise<AuthPayload> {
+    return this.auth.renewSession(request.headers.authorization);
+  }
+
   @Query(() => User)
   me(@Context('req') request: GraphqlRequest): Promise<User> {
     return this.auth.currentUser(request.headers.authorization);
