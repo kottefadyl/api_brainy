@@ -54,6 +54,9 @@ try {
   assert.equal(data(await total('2026-11-01', '2026-11-30')).analyseCollection.unit, 'FCFA', 'the total keeps its currency');
   assert.equal(await sum('2030-01-01', '2030-01-31'), undefined, 'an empty period returns no row');
   assert.ok((await total('2026-11-01', '2026-11-30', stranger.token)).errors, 'another account cannot read the totals');
+  // Sales by year and month: one sum grouped by month, without any range.
+  const months = data(await gql('query($id:String!,$input:AnalysisInput!){analyseCollection(collectionId:$id,input:$input){rows{group value}}}', { id: shop.id, input: { formatId: format.id, fieldId: format.fields[1].id, dateFieldId: format.fields[0].id, groupBy: 'MONTH', operation: 'SUM', measureKind: 'EVENT' } }, owner.token)).analyseCollection.rows;
+  assert.deepEqual(Object.fromEntries(months.map((row) => [row.group, row.value])), { '2025-12': '13', '2026-01': '11', '2026-11': '3645.5', '2026-12': '7' }, 'one exact total per month');
   console.log('KT personal smoke passed');
 } finally {
   const collections = await mongoose.connection.db.collection('collections').find({ ownerId: { $in: owners } }).toArray();
