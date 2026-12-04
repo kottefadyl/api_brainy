@@ -21,6 +21,7 @@ import { EntryCheckboxResolver } from './entry-checkbox.resolver.js';
 import { EntryCheckboxService } from './entry-checkbox.service.js';
 import { StarterTemplateResolver } from './starter-template.resolver.js';
 import { BookResolver } from './book.resolver.js';
+import { FormatRemovalResolver } from './format-removal.resolver.js';
 import { LinkPreviewResolver } from './link-preview.resolver.js';
 import { TaskPlannerResolver } from './task-planner.resolver.js';
 import { TaskPlannerService } from './task-planner.service.js';
@@ -118,7 +119,7 @@ import { ReminderCronController } from './reminder-cron.controller.js';
     ]),
   ],
   controllers: [ReminderCronController],
-  providers: [CollectionsResolver, CollectionsService, TransferService, ReminderResolver, ReminderService, BackgroundJobResolver, BackgroundJobService, AnalysisResolver, AnalysisService, ZoneAnalysisService, EntryLinkResolver, EntryLinkService, EntryCheckboxResolver, EntryCheckboxService, RelationResolver, RelationService, ClassificationResolver, ClassificationService, CodeListStore, CodeListStoreResolver, GeoResolver, GeoService, WorkspaceBackupResolver, WorkspaceBackupService, StarterTemplateResolver, BookResolver, LinkPreviewResolver, LinkPreviewService, TaskPlannerResolver, TaskPlannerService, StockResolver, StockService, StockLedgerService, ForecastResolver, ForecastService, MeasurementService, CollaborationService, WorkflowResolver, WorkflowService, ContributionResolver, ContributionService, LedgerResolver, LedgerService, SensitivityResolver, SensitivityService, DomainPackageResolver, DomainPackageService, DataSourceResolver, DataSourceService, S3Storage, LargeFileService, LargeFileResolver, LinksTemplateMigration, LegacyBookMigration, CollectionCalculationsMigration, CollectionCalculationsResolver, FlashCardsResolver, FlashCardsService, CardProgressResolver, CardProgressService],
+  providers: [CollectionsResolver, CollectionsService, TransferService, ReminderResolver, ReminderService, BackgroundJobResolver, BackgroundJobService, AnalysisResolver, AnalysisService, ZoneAnalysisService, EntryLinkResolver, EntryLinkService, EntryCheckboxResolver, EntryCheckboxService, RelationResolver, RelationService, ClassificationResolver, ClassificationService, CodeListStore, CodeListStoreResolver, GeoResolver, GeoService, WorkspaceBackupResolver, WorkspaceBackupService, StarterTemplateResolver, BookResolver, FormatRemovalResolver, LinkPreviewResolver, LinkPreviewService, TaskPlannerResolver, TaskPlannerService, StockResolver, StockService, StockLedgerService, ForecastResolver, ForecastService, MeasurementService, CollaborationService, WorkflowResolver, WorkflowService, ContributionResolver, ContributionService, LedgerResolver, LedgerService, SensitivityResolver, SensitivityService, DomainPackageResolver, DomainPackageService, DataSourceResolver, DataSourceService, S3Storage, LargeFileService, LargeFileResolver, LinksTemplateMigration, LegacyBookMigration, CollectionCalculationsMigration, CollectionCalculationsResolver, FlashCardsResolver, FlashCardsService, CardProgressResolver, CardProgressService],
   exports: [MeasurementService, CollaborationService],
 })
 export class CollectionsModule {}

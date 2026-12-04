@@ -161,6 +161,9 @@ export class CollectionFormat {
   @Field(() => Int, { nullable: true }) @Prop() maxEntries?: number;
   /** T47: when set, a parent relation from an entry of this format must point to one of these formats. */
   @Field(() => [String], { nullable: true }) @Prop({ type: [String], default: undefined }) parentFormatIds?: string[];
+  /** T59: who created and last changed the data format (absent = the collection owner). Exposed as people by FormatAuthorsResolver. */
+  @Prop() createdBy?: string;
+  @Prop() updatedBy?: string;
 }
 
 export const CollectionFormatSchema = SchemaFactory.createForClass(CollectionFormat);

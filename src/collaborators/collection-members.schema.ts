@@ -1,6 +1,6 @@
 // GraphQL types of the paged member list of a shared collection.
 import { Field, Int, ObjectType } from '@nestjs/graphql';
-import { CollectionRole } from '../collections/collaboration.schema.js';
+import { CollectionPermission, CollectionRole } from '../collections/collaboration.schema.js';
 
 @ObjectType()
 export class CollectionMemberSummary {
@@ -8,6 +8,7 @@ export class CollectionMemberSummary {
   @Field() name!: string;
   @Field() email!: string;
   @Field(() => CollectionRole) role!: CollectionRole;
+  @Field(() => [CollectionPermission]) permissions!: CollectionPermission[];
   @Field() addedAt!: Date;
   @Field() hasPhoto!: boolean;
 }

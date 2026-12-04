@@ -7,7 +7,7 @@ import { Collection, CollectionSchema } from '../collections/collection.schema.j
 import { AuditLog, AuditLogSchema } from '../collections/collaboration.schema.js';
 import { Collaboration, CollaborationSchema, CollaboratorInvite, CollaboratorInviteSchema } from './collaborator.schema.js';
 import { CollaboratorsResolver, CollectionOwnerResolver } from './collaborators.resolver.js';
-import { EntryAuthorsResolver } from './entry-authors.resolver.js';
+import { EntryAuthorsResolver, FormatAuthorsResolver } from './entry-authors.resolver.js';
 import { CollaboratorsService } from './collaborators.service.js';
 import { PersonFieldResolver } from './person-field.resolver.js';
 import { PersonFieldService } from './person-field.service.js';
@@ -25,7 +25,7 @@ import { CollectionMembersService } from './collection-members.service.js';
       { name: AuditLog.name, schema: AuditLogSchema },
     ]),
   ],
-  providers: [CollaboratorsService, CollaboratorsResolver, CollectionOwnerResolver, EntryAuthorsResolver, PersonFieldService, PersonFieldResolver, CollectionMembersService, CollectionMembersResolver],
+  providers: [CollaboratorsService, CollaboratorsResolver, CollectionOwnerResolver, EntryAuthorsResolver, FormatAuthorsResolver, PersonFieldService, PersonFieldResolver, CollectionMembersService, CollectionMembersResolver],
   exports: [CollaboratorsService, PersonFieldService],
 })
 export class CollaboratorsModule {}

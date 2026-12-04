@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { Model, QueryFilter, Types } from 'mongoose';
@@ -15,7 +15,7 @@ import { MeasurementService } from './measurement.service.js';
 import { CollaborationService } from './collaboration.service.js';
 import { LargeFileService } from './large-file.service.js';
 import { LedgerService } from './ledger.service.js';
-import { CollectionRole } from './collaboration.schema.js';
+import { CollectionPermission, CollectionRole } from './collaboration.schema.js';
 import { parsePosition, parseZone } from './geo.logic.js';
 import { assertWorkflowEdit, importedWorkflowHistory, prepareWorkflowCreate, prepareWorkflowImport } from './workflow.rules.js';
 import { protectedFields, validSensitivity } from './sensitivity.logic.js';
@@ -391,11 +391,11 @@ export class CollectionsService {
 
   async addFormat(id: string, input: CollectionFormatInput, ownerId: string): Promise<Collection> {
     const collection = await this.one(id, ownerId);
-    this.collaboration.checkAccess(collection, ownerId, CollectionRole.OWNER);
+    this.collaboration.checkPermission(collection, ownerId, CollectionPermission.ADD_FORMATS);
     if (collection.formats.length >= formatColors.length) {
       throw new BadRequestException(`A collection can have at most ${formatColors.length} data formats`);
     }
-    const format = this.makeFormat(input);
+    const format = { ...this.makeFormat(input), createdBy: ownerId, updatedBy: ownerId };
     this.assertFieldUnits([format], collection.units);
     this.assertReferenceFields([...collection.formats, format], collection.sharedObjects);
     this.assertCodeFields([...collection.formats, format], collection.codeLists ?? []);
@@ -415,7 +415,7 @@ export class CollectionsService {
 
   async setFormatColor(id: string, formatId: string, value: string, ownerId: string): Promise<Collection> {
     const collection = await this.one(id, ownerId);
-    this.collaboration.checkAccess(collection, ownerId, CollectionRole.OWNER);
+    this.collaboration.checkPermission(collection, ownerId, CollectionPermission.EDIT_FORMATS);
     const color = this.validatedColor(value);
     if (!collection.formats.some((format) => format.id === formatId)) {
       throw new NotFoundException('Data format not found in this collection');
@@ -425,7 +425,7 @@ export class CollectionsService {
     }
     const updated = await this.collections.findOneAndUpdate(
       { _id: id, 'formats.id': formatId },
-      { $set: { 'formats.$.color': color } },
+      { $set: { 'formats.$.color': color, 'formats.$.updatedBy': ownerId } },
       { returnDocument: 'after', runValidators: true },
     ).exec();
     if (!updated) throw new NotFoundException('Data format not found in this collection');
@@ -434,8 +434,9 @@ export class CollectionsService {
 
   async formatImpact(id: string, formatId: string, ownerId: string): Promise<CollectionFormatImpact> {
     const collection = await this.one(id, ownerId);
+    this.collaboration.checkPermission(collection, ownerId, CollectionPermission.EDIT_FORMATS);
     if (!collection.formats.some((item) => item.id === formatId)) throw new NotFoundException('Data format not found in this collection');
-    const query = { collectionId: id, ownerId, formatId };
+    const query = { collectionId: id, ownerId: collection.ownerId, formatId };
     const [entryCount, populatedFieldIds] = await Promise.all([
       this.entries.countDocuments(query).exec(),
       this.entries.distinct('values.fieldId', query).exec(),
@@ -445,9 +446,11 @@ export class CollectionsService {
 
   async updateFormat(id: string, formatId: string, input: UpdateCollectionFormatInput, ownerId: string): Promise<Collection> {
     const collection = await this.one(id, ownerId);
-    this.collaboration.checkAccess(collection, ownerId, CollectionRole.OWNER);
+    const { member } = this.collaboration.checkPermission(collection, ownerId, CollectionPermission.EDIT_FORMATS);
     const current = collection.formats.find((item) => item.id === formatId);
     if (!current) throw new NotFoundException('Data format not found in this collection');
+    // T59: a member changes a data format only when they see all of its fields.
+    if (member && (member.sharedFieldIds?.length || [...protectedFields(current)].some((fieldId) => !member.sensitiveFieldIds?.includes(fieldId)))) throw new ForbiddenException('You can only change a data format whose fields are all shared with you');
     const version = current.version ?? 1;
     if (input.expectedVersion !== version) throw new BadRequestException('Data format changed. Refresh and try again');
     const name = input.name.trim();
@@ -490,7 +493,7 @@ export class CollectionsService {
       }
     }
     if (current.objectModel) {
-      const targets = await this.collections.find({ ownerId, 'sharedObjects.sourceCollectionId': id, 'sharedObjects.sourceFormatId': formatId }).exec();
+      const targets = await this.collections.find({ ownerId: collection.ownerId, 'sharedObjects.sourceCollectionId': id, 'sharedObjects.sourceFormatId': formatId }).exec();
       for (const target of targets) for (const grant of target.sharedObjects ?? []) {
         if (grant.sourceCollectionId !== id || grant.sourceFormatId !== formatId || grant.revokedAt) continue;
         for (const sharedId of grant.propertyFieldIds) {
@@ -517,7 +520,7 @@ export class CollectionsService {
       }
     }
     const filter = { _id: id, formats: { $elemMatch: { id: formatId, version: version === 1 ? { $in: [null, 1] } : version } } };
-    const changes: Record<string, unknown> = { 'formats.$.name': name, 'formats.$.fields': fields, 'formats.$.version': version + 1 };
+    const changes: Record<string, unknown> = { 'formats.$.name': name, 'formats.$.fields': fields, 'formats.$.version': version + 1, 'formats.$.updatedBy': ownerId };
     if (collection.formats[0].id === formatId) changes.fields = fields;
     const updated = await this.collections.findOneAndUpdate(
       filter,
@@ -928,6 +931,7 @@ export class CollectionsService {
 
   async importEntriesBatch(collectionId: string, input: ImportEntriesInput, ownerId: string): Promise<ImportEntriesResult> {
     const collection = await this.one(collectionId, ownerId);
+    this.collaboration.checkAccess(collection, ownerId, CollectionRole.OWNER); // T59: imports write under the owner's account.
     const format = collection.formats.find((item) => item.id === input.formatId);
     if (!format) throw new BadRequestException('Data format not found in this collection');
     if (format.appendOnly) throw new BadRequestException('Import into a register is not supported; add writings through the register');
@@ -1010,7 +1014,7 @@ export class CollectionsService {
 
   async createEntry(collectionId: string, values: EntryValueInput[], formatId: string | undefined, ownerId: string, clientMutationId?: string, contribution?: { linkId: string; receivedAt: Date }, correctionOf?: string): Promise<Entry> {
     const collection = await this.one(collectionId, ownerId);
-    this.collaboration.checkAccess(collection, ownerId, CollectionRole.EDITOR);
+    this.collaboration.checkPermission(collection, ownerId, CollectionPermission.ADD_ENTRIES);
     if (clientMutationId && !/^[\w.-]{1,100}$/.test(clientMutationId)) throw new BadRequestException('Invalid mutation ID');
     if (clientMutationId) {
       const existing = await this.entries.findOne({ collectionId, ownerId: collection.ownerId, clientMutationId }).exec();
@@ -1201,7 +1205,7 @@ export class CollectionsService {
     const source = await this.objectDetail(id, ownerId);
     if (source.movingOperationId) throw new BadRequestException('This object is being moved');
     const collection = await this.one(source.collectionId, ownerId);
-    this.collaboration.checkAccess(collection, ownerId, CollectionRole.EDITOR);
+    this.collaboration.checkPermission(collection, ownerId, CollectionPermission.ADD_ENTRIES);
     const format = collection.formats.find((item) => item.id === source.formatId)!;
     const values = source.values.map((item) => ({ fieldId: item.fieldId, value: item.value, numberValue: item.numberValue, booleanValue: item.booleanValue, selectedValues: item.selectedValues, durationSeconds: item.durationSeconds, dateTimeValue: item.dateTimeValue, dateValue: item.dateValue, attachmentSize: item.attachmentSize, attachmentMimeType: item.attachmentMimeType, attachmentData: item.attachmentData, unitSnapshot: item.unitSnapshot, objectIds: item.objectIds, objectSnapshots: item.objectSnapshots, personIds: item.personIds, personNames: item.personNames }));
     const created = await this.entries.create({ ownerId: collection.ownerId, createdBy: ownerId, updatedBy: ownerId, collectionId: source.collectionId, formatId: format.id, formatVersion: format.version ?? 1, values });
@@ -1213,7 +1217,7 @@ export class CollectionsService {
     const source = await this.objectDetail(objectId, ownerId);
     if (source.movingOperationId) throw new BadRequestException('This object is being moved');
     const collection = await this.one(source.collectionId, ownerId);
-    this.collaboration.checkAccess(collection, ownerId, CollectionRole.EDITOR);
+    this.collaboration.checkPermission(collection, ownerId, CollectionPermission.ADD_ENTRIES);
     const sourceFormat = collection.formats.find((item) => item.id === source.formatId)!;
     const target = collection.formats.find((item) => item.id === targetFormatId);
     const field = target?.fields.find((item) => item.id === targetFieldId);
@@ -1271,7 +1275,7 @@ export class CollectionsService {
     const entry = await this.entries.findOne({ _id: id }).exec();
     if (!entry) throw new NotFoundException('Entry not found');
     const collection = await this.one(entry.collectionId, ownerId);
-    this.collaboration.checkAccess(collection, ownerId, CollectionRole.EDITOR);
+    this.collaboration.checkPermission(collection, ownerId, CollectionPermission.DELETE_ENTRIES);
     if (entry.ledgerHash || collection.formats.find((item) => item.id === entry.formatId)?.appendOnly) throw new BadRequestException('A register writing cannot be deleted. Add a linked correction');
     if (entry.movingOperationId) throw new BadRequestException('This object is being moved');
     if (await this.stockMovements.exists({ collectionId: collection.id, $or: [{ sourceEntryId: id }, { productId: id }] })) throw new BadRequestException('This entry has stock history. Preserve it and add a correction or return');

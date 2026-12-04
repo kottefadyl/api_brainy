@@ -9,6 +9,21 @@ export enum CollectionRole {
 
 registerEnumType(CollectionRole, { name: 'CollectionRole' });
 
+/** T59: what a member may change in a shared collection, beyond reading it. */
+export enum CollectionPermission {
+  ADD_ENTRIES = 'ADD_ENTRIES',
+  EDIT_ENTRIES = 'EDIT_ENTRIES',
+  DELETE_ENTRIES = 'DELETE_ENTRIES',
+  ADD_FORMATS = 'ADD_FORMATS',
+  EDIT_FORMATS = 'EDIT_FORMATS',
+  DELETE_FORMATS = 'DELETE_FORMATS',
+}
+
+registerEnumType(CollectionPermission, { name: 'CollectionPermission' });
+
+export const ENTRY_PERMISSIONS = [CollectionPermission.ADD_ENTRIES, CollectionPermission.EDIT_ENTRIES, CollectionPermission.DELETE_ENTRIES];
+export const ALL_PERMISSIONS = Object.values(CollectionPermission);
+
 @ObjectType()
 @Schema({ _id: false })
 export class CollectionMember {
@@ -39,6 +54,18 @@ export class CollectionMember {
   @Field(() => [String], { nullable: true })
   @Prop({ type: [String], default: [] })
   sensitiveFieldIds?: string[];
+
+  /** Read-and-write members saved before T59 have none stored: they keep the three entry permissions. */
+  @Field(() => [CollectionPermission], { nullable: true })
+  @Prop({ type: [String], enum: Object.values(CollectionPermission), default: undefined })
+  permissions?: CollectionPermission[];
+}
+
+/** What a member may do: the stored choice, or what their role gave before T59. */
+export function memberPermissions(member: Pick<CollectionMember, 'role' | 'permissions'>): CollectionPermission[] {
+  if (member.role === CollectionRole.OWNER) return [...ALL_PERMISSIONS];
+  if (member.role === CollectionRole.READER) return [];
+  return member.permissions?.length ? [...member.permissions] : [...ENTRY_PERMISSIONS];
 }
 
 export const CollectionMemberSchema = SchemaFactory.createForClass(CollectionMember);

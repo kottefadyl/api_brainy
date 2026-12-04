@@ -2,7 +2,7 @@
 import { Args, Context, Mutation, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
 import { AuthService } from '../auth/auth.service.js';
 import { Collection } from '../collections/collection.schema.js';
-import { CollectionMember } from '../collections/collaboration.schema.js';
+import { CollectionMember, memberPermissions } from '../collections/collaboration.schema.js';
 import { CollaborationInvitePreview, Collaborator, CollectionOwnerSummary } from './collaborator.schema.js';
 import { CollaboratorsService } from './collaborators.service.js';
 
@@ -73,6 +73,8 @@ export class CollectionOwnerResolver {
   async members(@Parent() collection: Collection, @Context('req') request: Request): Promise<CollectionMember[]> {
     const viewerId = await this.viewer(request);
     const members = collection.members ?? [];
-    return collection.ownerId === viewerId ? members : members.filter((member) => member.userId === viewerId);
+    const visible = collection.ownerId === viewerId ? members : members.filter((member) => member.userId === viewerId);
+    const plain = (member: CollectionMember) => (typeof (member as { toObject?: () => CollectionMember }).toObject === 'function' ? (member as unknown as { toObject: () => CollectionMember }).toObject() : member);
+    return visible.map((member) => ({ ...plain(member), permissions: memberPermissions(member) }));
   }
 }

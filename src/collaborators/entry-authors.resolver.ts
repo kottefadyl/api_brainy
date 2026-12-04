@@ -4,7 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AuthService } from '../auth/auth.service.js';
 import { User } from '../auth/user.schema.js';
-import { Collection } from '../collections/collection.schema.js';
+import { Collection, CollectionFormat } from '../collections/collection.schema.js';
 import { Entry } from '../collections/entry.schema.js';
 import { CollaboratorsService } from './collaborators.service.js';
 
@@ -32,6 +32,8 @@ export class EntryAuthorsResolver {
   ) {}
 
   /** Name and photo flag of one person, read once per request without loading the photo itself. */
+  summary(request: Request, userId?: string): Promise<PersonSummary | null> { return this.person(request, userId); }
+
   private person(request: Request, userId?: string): Promise<PersonSummary | null> {
     if (!userId || !Types.ObjectId.isValid(userId)) return Promise.resolve(null);
     request.brainyPeople ??= new Map();
@@ -71,5 +73,21 @@ export class EntryAuthorsResolver {
       }).exec());
     if (!allowed) return null;
     return (await this.users.findById(userId).select('+profilePhoto').exec())?.profilePhoto ?? null;
+  }
+}
+
+/** T59: who created and last changed a data format; null for older formats, shown as the owner by the clients. */
+@Resolver(() => CollectionFormat)
+export class FormatAuthorsResolver {
+  constructor(private readonly people: EntryAuthorsResolver) {}
+
+  @ResolveField(() => PersonSummary, { nullable: true, name: 'createdBy' })
+  createdBy(@Parent() format: CollectionFormat, @Context('req') request: Request): Promise<PersonSummary | null> {
+    return this.people.summary(request, format.createdBy);
+  }
+
+  @ResolveField(() => PersonSummary, { nullable: true, name: 'updatedBy' })
+  updatedBy(@Parent() format: CollectionFormat, @Context('req') request: Request): Promise<PersonSummary | null> {
+    return this.people.summary(request, format.updatedBy ?? format.createdBy);
   }
 }

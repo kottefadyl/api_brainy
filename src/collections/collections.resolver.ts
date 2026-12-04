@@ -8,7 +8,7 @@ import { CollectionUnit, QuantityConversion } from './unit.schema.js';
 import { TransferService } from './transfer.service.js';
 import { ReminderService } from './reminder.service.js';
 import { EntryLinkService } from './entry-link.service.js';
-import { AuditLog, CollectionRole } from './collaboration.schema.js';
+import { AuditLog, CollectionPermission, CollectionRole } from './collaboration.schema.js';
 import { CollaborationService } from './collaboration.service.js';
 import { RelationService } from './relation.service.js';
 
@@ -374,8 +374,9 @@ export class CollectionsResolver {
     @Args('sensitiveFieldIds', { type: () => [String], nullable: true }) sensitiveFieldIds: string[] | undefined,
     @Context('req') request: Request,
     @Args('memberUserId', { type: () => String, nullable: true }) memberUserId?: string,
+    @Args('permissions', { type: () => [CollectionPermission], nullable: true, description: 'T59: what the member may change; decides the role when given.' }) permissions?: CollectionPermission[],
   ): Promise<Collection> {
-    return this.collaboration.addOrUpdateMember(collectionId, { email, userId: memberUserId }, role, sharedFieldIds, sensitiveFieldIds, await this.ownerId(request));
+    return this.collaboration.addOrUpdateMember(collectionId, { email, userId: memberUserId }, role, sharedFieldIds, sensitiveFieldIds, await this.ownerId(request), permissions);
   }
 
   @Mutation(() => Collection)

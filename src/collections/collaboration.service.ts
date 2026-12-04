@@ -2,7 +2,16 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Collection } from './collection.schema.js';
-import { AuditLog, CollectionMember, CollectionRole } from './collaboration.schema.js';
+import { ALL_PERMISSIONS, AuditLog, CollectionMember, CollectionPermission, CollectionRole, ENTRY_PERMISSIONS, memberPermissions } from './collaboration.schema.js';
+
+const PERMISSION_REFUSALS: Record<CollectionPermission, string> = {
+  ADD_ENTRIES: 'You are not allowed to add entries to this collection',
+  EDIT_ENTRIES: 'You are not allowed to modify entries in this collection',
+  DELETE_ENTRIES: 'You are not allowed to delete entries in this collection',
+  ADD_FORMATS: 'You are not allowed to add data formats to this collection',
+  EDIT_FORMATS: 'You are not allowed to modify data formats in this collection',
+  DELETE_FORMATS: 'You are not allowed to delete data formats in this collection',
+};
 import { User } from '../auth/user.schema.js';
 import { Entry, EntryValue } from './entry.schema.js';
 import { protectedFields } from './sensitivity.logic.js';
@@ -35,11 +44,19 @@ export class CollaborationService {
       throw new ForbiddenException('Only a collection owner can perform this action');
     }
 
-    if (requiredRole === CollectionRole.EDITOR && member.role === CollectionRole.READER) {
-      throw new ForbiddenException('Read-only members cannot modify collection data');
+    // T59: "write" means changing entries; adding or deleting them is checked with checkPermission.
+    if (requiredRole === CollectionRole.EDITOR && !memberPermissions(member).includes(CollectionPermission.EDIT_ENTRIES)) {
+      throw new ForbiddenException(member.role === CollectionRole.READER ? 'Read-only members cannot modify collection data' : 'You are not allowed to modify entries in this collection');
     }
 
     return { role: member.role, member };
+  }
+
+  /** T59: the owner may do everything; a member only what was granted to them. */
+  checkPermission(collection: Collection, userId: string, permission: CollectionPermission): { role: CollectionRole; member?: CollectionMember } {
+    const access = this.checkAccess(collection, userId, CollectionRole.READER);
+    if (access.member && !memberPermissions(access.member).includes(permission)) throw new ForbiddenException(access.member.role === CollectionRole.READER ? 'Read-only members cannot modify collection data' : PERMISSION_REFUSALS[permission]);
+    return access;
   }
 
   filterEntryFields(entry: Entry, member: CollectionMember | undefined, collection: Collection): Entry {
@@ -103,6 +120,7 @@ export class CollaborationService {
     sharedFieldIds: string[] | undefined,
     sensitiveFieldIds: string[] | undefined,
     operatorUserId: string,
+    permissions?: CollectionPermission[],
   ): Promise<Collection> {
     if (!Types.ObjectId.isValid(collectionId)) throw new BadRequestException('Invalid collection ID');
     const collection = await this.collections.findOne({ _id: collectionId }).exec();
@@ -111,6 +129,8 @@ export class CollaborationService {
     this.checkAccess(collection, operatorUserId, CollectionRole.OWNER);
 
     if (role === CollectionRole.OWNER) throw new BadRequestException('Choose read only or read and write');
+    // T59: an explicit list of permissions decides the role (none = read only).
+    if (permissions && (permissions.some((item) => !ALL_PERMISSIONS.includes(item)) || new Set(permissions).size !== permissions.length)) throw new BadRequestException('Choose valid permissions');
     const targetUser = target.userId && Types.ObjectId.isValid(target.userId)
       ? await this.users.findById(target.userId).exec()
       : target.email ? await this.users.findOne({ email: target.email.trim().toLowerCase() }).exec() : null;
@@ -124,6 +144,12 @@ export class CollaborationService {
       throw new ForbiddenException('Share only with your collaborators: send them your collaboration link first');
     }
 
+    // Without a list, a read-and-write member keeps their current permissions (other screens only resend the role).
+    const previous = (collection.members ?? []).find((item) => item.userId === targetUser.id);
+    const granted = permissions ? ALL_PERMISSIONS.filter((item) => permissions.includes(item))
+      : role !== CollectionRole.EDITOR ? []
+      : previous && previous.role === CollectionRole.EDITOR ? memberPermissions(previous) : [...ENTRY_PERMISSIONS];
+    role = granted.length ? CollectionRole.EDITOR : CollectionRole.READER;
     const existingMembers = collection.members ?? [];
     const allIds = new Set(collection.formats.flatMap((format) => format.fields.map((field) => field.id)));
     const protectedIds = new Set(collection.formats.flatMap((format) => [...protectedFields(format)]));
@@ -139,6 +165,7 @@ export class CollaborationService {
       addedAt: index >= 0 ? existingMembers[index].addedAt : new Date(),
       sharedFieldIds: sharedFieldIds ?? [],
       sensitiveFieldIds: sensitiveFieldIds ?? [],
+      permissions: granted,
     };
 
     let updatedMembers: CollectionMember[];
@@ -162,7 +189,7 @@ export class CollaborationService {
       collectionId,
       operatorUserId,
       actionName,
-      `Member ${targetUser.email} set to ${role}${sharedFieldIds?.length ? ` with ${sharedFieldIds.length} shared fields` : ''}`,
+      `Member ${targetUser.email} set to ${role}${granted.length ? ` (${granted.join(', ')})` : ''}${sharedFieldIds?.length ? ` with ${sharedFieldIds.length} shared fields` : ''}`,
     );
     if (sensitiveFieldIds?.length) await this.logAction(collectionId, operatorUserId, 'SHARE_PROTECTED_FIELDS', `Member ${targetUser.id}; fields ${sensitiveFieldIds.join(',')}`);
 

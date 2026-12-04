@@ -7,7 +7,7 @@ import { bookAlignments, bookFonts, bookPageSizes, BookViewSettingsInput, defaul
 
 /** T47/3: book roles the owner can give to any data format (front and back matter stay with the template formats). */
 export const assignableBookRoles = ['PART', 'CHAPTER', 'SECTION', 'SUBSECTION', 'APPENDIX', 'TERM', 'SOURCE'] as const;
-import { CollectionRole } from './collaboration.schema.js';
+import { CollectionPermission, CollectionRole } from './collaboration.schema.js';
 import { CollaborationService } from './collaboration.service.js';
 import { Collection } from './collection.schema.js';
 import { CollectionsService } from './collections.service.js';
@@ -43,7 +43,7 @@ export class BookResolver {
   async setFormatEntryRules(@Args('collectionId') collectionId: string, @Args('formatId') formatId: string, @Args('singleEntry') singleEntry: boolean, @Args('parentFormatIds', { type: () => [String] }) parentFormatIds: string[], @Context('req') request: Request, @Args('maxEntries', { type: () => Int, nullable: true, description: 'Most entries (1 or more); empty = no limit unless singleEntry' }) maxEntries?: number | null): Promise<Collection> {
     const userId = await this.user(request);
     const collection = await this.collections.one(collectionId, userId);
-    this.collaboration.checkAccess(collection, userId, CollectionRole.OWNER);
+    this.collaboration.checkPermission(collection, userId, CollectionPermission.EDIT_FORMATS);
     if (!collection.formats.some((item) => item.id === formatId)) throw new NotFoundException('Data format not found in this collection');
     const parents = validatedParentFormatIds(collection, formatId, parentFormatIds);
     const limit = singleEntry ? 1 : validatedMaxEntries(maxEntries);
@@ -51,7 +51,7 @@ export class BookResolver {
       const count = await this.entries.countDocuments({ collectionId, formatId }, { limit: limit + 1 }).exec();
       if (count > limit) throw new BadRequestException(limit === 1 ? 'This data format already has several entries. Keep one before allowing a single entry' : `This data format already has more than ${limit} entries`);
     }
-    const updated = await this.collectionModel.findOneAndUpdate({ _id: collectionId, 'formats.id': formatId }, { $set: { 'formats.$.singleEntry': limit === 1, 'formats.$.maxEntries': limit ?? null, 'formats.$.parentFormatIds': parents } }, { returnDocument: 'after' }).exec();
+    const updated = await this.collectionModel.findOneAndUpdate({ _id: collectionId, 'formats.id': formatId }, { $set: { 'formats.$.singleEntry': limit === 1, 'formats.$.maxEntries': limit ?? null, 'formats.$.parentFormatIds': parents, 'formats.$.updatedBy': userId } }, { returnDocument: 'after' }).exec();
     if (!updated) throw new NotFoundException('Data format not found in this collection');
     await this.collaboration.logAction(collectionId, userId, 'UPDATE_FORMAT', 'Updated data format entry rules');
     return updated;

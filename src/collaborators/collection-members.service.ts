@@ -4,6 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, PipelineStage, Types } from 'mongoose';
 import { User } from '../auth/user.schema.js';
 import { Collection } from '../collections/collection.schema.js';
+import { CollectionPermission, CollectionRole, memberPermissions } from '../collections/collaboration.schema.js';
 import { CollectionMembersPage } from './collection-members.schema.js';
 
 export const MAX_MEMBERS_PAGE = 100;
@@ -31,9 +32,9 @@ export class CollectionMembersService {
       { $replaceRoot: { newRoot: '$members' } },
       ...(term ? [{ $match: { $or: [{ name: { $regex: escapeRegex(term), $options: 'i' } }, { email: { $regex: escapeRegex(term), $options: 'i' } }] } } as PipelineStage] : []),
       { $sort: { name: 1, userId: 1 } },
-      { $facet: { total: [{ $count: 'count' }], items: [{ $skip: offset }, { $limit: limit }, { $project: { _id: 0, userId: 1, name: 1, email: 1, role: 1, addedAt: 1 } }] } },
+      { $facet: { total: [{ $count: 'count' }], items: [{ $skip: offset }, { $limit: limit }, { $project: { _id: 0, userId: 1, name: 1, email: 1, role: 1, addedAt: 1, permissions: 1 } }] } },
     ];
-    const [result] = await this.collections.aggregate<{ total: { count: number }[]; items: { userId: string; name: string; email: string; role: string; addedAt: Date }[] }>(pipeline).exec();
+    const [result] = await this.collections.aggregate<{ total: { count: number }[]; items: { userId: string; name: string; email: string; role: CollectionRole; addedAt: Date; permissions?: CollectionPermission[] }[] }>(pipeline).exec();
     const items = result?.items ?? [];
     const ids = items.map((item) => item.userId).filter((id) => Types.ObjectId.isValid(id));
     const [people, withPhoto] = await Promise.all([
@@ -45,7 +46,7 @@ export class CollectionMembersService {
     return {
       total: result?.total[0]?.count ?? 0,
       offset,
-      items: items.map((item) => ({ ...item, name: byId.get(item.userId)?.name ?? item.name, email: byId.get(item.userId)?.email ?? item.email, hasPhoto: photos.has(item.userId) })) as CollectionMembersPage['items'],
+      items: items.map((item) => ({ ...item, name: byId.get(item.userId)?.name ?? item.name, email: byId.get(item.userId)?.email ?? item.email, hasPhoto: photos.has(item.userId), permissions: memberPermissions(item) })) as CollectionMembersPage['items'],
     };
   }
 }

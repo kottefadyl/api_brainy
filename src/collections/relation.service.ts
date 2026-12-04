@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { randomUUID } from 'node:crypto';
 import { Collection, FieldKind } from './collection.schema.js';
-import { CollectionRole } from './collaboration.schema.js';
+import { CollectionPermission, CollectionRole } from './collaboration.schema.js';
 import { CollaborationService } from './collaboration.service.js';
 import { Entry } from './entry.schema.js';
 import { EntryRelation, RelationImpact, RelationKind, RelationTotal } from './relation.schema.js';
@@ -159,14 +159,15 @@ export class RelationService {
   async assertDetached(entryId: string, userId: string): Promise<void> {
     const entry = await this.entries.findById(entryId).exec();
     if (!entry) return;
-    await this.context(entry.collectionId, userId, CollectionRole.EDITOR);
+    await this.context(entry.collectionId, userId);
     if (await this.relations.exists({ collectionId: entry.collectionId, deletedAt: null, $or: [{ fromEntryId: entryId }, { toEntryId: entryId }] })) throw new BadRequestException('Review and detach or replace this entry’s relations before deleting it');
   }
 
   async deleteEntry<T>(entryId: string, userId: string, remove: () => Promise<T>): Promise<T> {
     const entry = await this.entries.findById(entryId).exec();
     if (!entry) throw new NotFoundException('Entry not found');
-    await this.context(entry.collectionId, userId, CollectionRole.EDITOR);
+    // T59: deleting needs the delete permission, not the modify one.
+    this.collaboration.checkPermission(await this.context(entry.collectionId, userId), userId, CollectionPermission.DELETE_ENTRIES);
     const token = await this.lock(entry.collectionId);
     try { await this.assertDetached(entryId, userId); return await remove(); }
     finally { await this.unlock(entry.collectionId, token); }
