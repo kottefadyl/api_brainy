@@ -461,6 +461,7 @@ type CollectionFormat {
   appendOnly: Boolean!
   color: String!
   copiedFromFormatId: String
+  createdBy: PersonSummary
   fields: [CollectionField!]!
   id: String!
   linkedSource: LinkedFormatSource
@@ -471,6 +472,7 @@ type CollectionFormat {
   sensitivity: SensitivityLevel
   singleEntry: Boolean
   speechLanguage: String
+  updatedBy: PersonSummary
   version: Float
   workflow: WorkflowDefinition
 }
@@ -502,6 +504,7 @@ type CollectionMember {
   addedAt: DateTime!
   email: String!
   name: String!
+  permissions: [CollectionPermission!]
   role: CollectionRole!
   sensitiveFieldIds: [String!]
   sharedFieldIds: [String!]
@@ -513,6 +516,7 @@ type CollectionMemberSummary {
   email: String!
   hasPhoto: Boolean!
   name: String!
+  permissions: [CollectionPermission!]!
   role: CollectionRole!
   userId: String!
 }
@@ -532,6 +536,15 @@ type CollectionPeriodTotals {
   amountFieldId: String!
   dateFieldId: String!
   formatId: String!
+}
+
+enum CollectionPermission {
+  ADD_ENTRIES
+  ADD_FORMATS
+  DELETE_ENTRIES
+  DELETE_FORMATS
+  EDIT_ENTRIES
+  EDIT_FORMATS
 }
 
 enum CollectionRole {
@@ -1316,7 +1329,17 @@ type Mutation {
   acceptCollaboration(token: String!): Collaborator!
   acceptLinkedDataFormatVersion(expectedSourceVersion: Int!, targetCollectionId: String!, targetFormatId: String!): Collection!
   addCollectionFormat(collectionId: String!, input: CollectionFormatInput!): Collection!
-  addCollectionMember(collectionId: String!, email: String, memberUserId: String, role: CollectionRole!, sensitiveFieldIds: [String!], sharedFieldIds: [String!]): Collection!
+  addCollectionMember(
+    collectionId: String!
+    email: String
+    memberUserId: String
+
+    """T59: what the member may change; decides the role when given."""
+    permissions: [CollectionPermission!]
+    role: CollectionRole!
+    sensitiveFieldIds: [String!]
+    sharedFieldIds: [String!]
+  ): Collection!
   addCollectionWorkflowTemplate(collectionId: String!, color: String!, language: String, templateId: String!): Collection!
   addObjectModelFromTemplate(collectionId: String!, color: String!, language: String, name: String!, templateId: String!): Collection!
 
@@ -1401,6 +1424,7 @@ type Mutation {
   regenerateCollaborationInvite: String!
   register(input: RegisterInput!): AuthPayload!
   registerPushDevice(label: String!, platform: String!, targetKind: String, token: String!): PushDevice!
+  removeCollectionFormat(collectionId: String!, formatId: String!): Collection!
   removeCollectionMember(collectionId: String!, memberUserId: String!): Collection!
   removeCollectionRelation(collectionId: String!, relationId: String!): Boolean!
   renameCollection(id: String!, name: String!): Collection!
