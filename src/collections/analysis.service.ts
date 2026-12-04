@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { Model, Types } from 'mongoose';
@@ -7,11 +7,12 @@ import { runNativeAnalysis } from './analysis_native.js';
 import { executeRegisteredOperation, getOperationSpec, ObservationRecord } from './analysis_registry.js';
 import { ObservationAccumulator } from './analysis_stats.js';
 import { EntryFieldFilterInput, EntryFilterOperator } from './collection.input.js';
-import { Collection, CollectionField, CollectionFormula, FieldKind } from './collection.schema.js';
+import { Collection, CollectionField, CollectionFormat, CollectionFormula, FieldKind } from './collection.schema.js';
+import { CollectionMember, CollectionRole } from './collaboration.schema.js';
 import { codeAtDepth } from './classification.logic.js';
 import { ZoneAnalysisService } from './zone-analysis.service.js';
 import { CollaborationService } from './collaboration.service.js';
-import { assertSensitiveAnalysisRequest, finishSensitiveAggregate, generalizeSensitiveAggregate } from './sensitivity.logic.js';
+import { assertSensitiveAnalysisRequest, finishSensitiveAggregate, generalizeSensitiveAggregate, protectedFields } from './sensitivity.logic.js';
 import { recordSensitiveAggregate } from './sensitive-aggregate-watch.js';
 import { Entry, EntryValue } from './entry.schema.js';
 import { decimal, divide, fractionText, multiply, Rational, resolveUnit } from './unit_math.js';
@@ -62,6 +63,26 @@ export class AnalysisService {
     const collection = await this.collections.findOne({ _id: collectionId, ownerId }).exec();
     if (!collection) throw new NotFoundException('Collection not found');
     return collection;
+  }
+
+  /** Analyses are read-only, so any member may run them (T52); their entries belong to the collection owner. */
+  private async readable(collectionId: string, userId: string): Promise<{ collection: Collection; member?: CollectionMember }> {
+    if (!Types.ObjectId.isValid(collectionId)) throw new NotFoundException('Collection not found');
+    const collection = await this.collections.findOne({ _id: collectionId, $or: [{ ownerId: userId }, { 'members.userId': userId }] }).exec();
+    if (!collection) throw new NotFoundException('Collection not found');
+    return { collection, member: this.collaboration.checkAccess(collection, userId, CollectionRole.READER).member };
+  }
+
+  /** A member never sums or groups a field that is not shared with them. */
+  private assertMemberFields(member: CollectionMember | undefined, format: CollectionFormat, input: AnalysisInput): void {
+    if (!member) return;
+    const explicit = (member.sharedFieldIds?.length ?? 0) > 0;
+    const shared = new Set(member.sharedFieldIds ?? []), approved = new Set(member.sensitiveFieldIds ?? []), hidden = protectedFields(format);
+    const visible = (id: string) => (!explicit || shared.has(id)) && (!hidden.has(id) || approved.has(id));
+    const restricted = explicit || [...hidden].some((id) => !approved.has(id));
+    if (input.formulaId && restricted) throw new ForbiddenException('This analysis uses fields that are not shared with you');
+    const used = [input.fieldId, input.dateFieldId, input.groupFieldId, input.secondaryGroupFieldId, input.weightFieldId, input.denominatorFieldId, input.counterResetFieldId, ...(input.filters ?? []).map((filter) => filter.fieldId)];
+    if (used.some((id) => id && !visible(id))) throw new ForbiddenException('This analysis uses fields that are not shared with you');
   }
 
   private parse(text: string): FormulaNode {
@@ -644,18 +665,20 @@ export class AnalysisService {
   }
 
   /** `widened` lists the generalisation steps already taken for a sensitive aggregate (T43/1). */
-  async analyse(collectionId: string, ownerId: string, input: AnalysisInput, widened: string[] = []): Promise<AnalysisResult> {
-    const collection = await this.collection(collectionId, ownerId);
+  async analyse(collectionId: string, userId: string, input: AnalysisInput, widened: string[] = []): Promise<AnalysisResult> {
+    const { collection, member } = await this.readable(collectionId, userId);
+    const ownerId = collection.ownerId;
     const format = collection.formats.find((item) => item.id === input.formatId);
     if (!format) throw new BadRequestException('Data format not found');
+    this.assertMemberFields(member, format, input);
     const minimum = collection.minAggregateSize ?? 5;
     const refuse = async (error: unknown) => {
-      await recordSensitiveAggregate(this.collaboration, { collectionId, userId: ownerId, formatId: format.id, input, minimum, refused: error instanceof Error ? error.message : 'Refused' });
+      await recordSensitiveAggregate(this.collaboration, { collectionId, userId, formatId: format.id, input, minimum, refused: error instanceof Error ? error.message : 'Refused' });
       return error;
     };
     let sensitive: boolean;
     try { sensitive = assertSensitiveAnalysisRequest(format, input); } catch (error) { throw await refuse(error); }
-    if (input.groupBy === 'ZONE') return this.zoneAnalysis.analyse(collection, ownerId, input);
+    if (input.groupBy === 'ZONE') return this.zoneAnalysis.analyse(collection, userId, input);
     const spec = getOperationSpec(input.operation);
     if (!['NONE', 'DAY', 'MONTH', 'CATEGORY', 'OBJECT', 'PERSON'].includes(input.groupBy) || !['EVENT', 'SNAPSHOT', 'RATE'].includes(input.measureKind)) {
       throw new BadRequestException('Choose a valid analysis');
@@ -890,10 +913,10 @@ export class AnalysisService {
     if (!sensitive) return result;
     let outcome: ReturnType<typeof generalizeSensitiveAggregate>;
     try { outcome = generalizeSensitiveAggregate(result, minimum, input.language); } catch (error) { throw await refuse(error); }
-    if (outcome.kind === 'coarser') return this.analyse(collectionId, ownerId, { ...input, groupBy: outcome.groupBy }, [...widened, `${input.groupBy}>${outcome.groupBy}`]);
+    if (outcome.kind === 'coarser') return this.analyse(collectionId, userId, { ...input, groupBy: outcome.groupBy }, [...widened, `${input.groupBy}>${outcome.groupBy}`]);
     if (outcome.kind === 'refused') throw await refuse(new BadRequestException(outcome.reason));
     const safe = finishSensitiveAggregate(outcome.result, minimum, [...widened, ...(outcome.kind === 'merged' ? [`MERGED:${outcome.merged}`] : [])], input.language);
-    await recordSensitiveAggregate(this.collaboration, { collectionId, userId: ownerId, formatId: format.id, input, minimum, observationCount: safe.rows.reduce((sum, row) => sum + row.count, 0) });
+    await recordSensitiveAggregate(this.collaboration, { collectionId, userId, formatId: format.id, input, minimum, observationCount: safe.rows.reduce((sum, row) => sum + row.count, 0) });
     return safe;
   }
 }

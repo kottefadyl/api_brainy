@@ -98,6 +98,17 @@ try {
   assert.equal(data(await call(checkbox, { e: ticked.id, f: read, v: false }, awa.token)).setEntryCheckbox.values[1].value, 'false');
   denied(await call(checkbox, { e: ticked.id, f: link.values[0].fieldId, v: true }, awa.token), /Checkbox field not found/);
   denied(await call(checkbox, { e: ticked.id, f: read, v: true }, chloe.token), /not found|denied/i);
+  // Totals of a shared collection: a member sums the owner's entries, never a field that is not shared with them.
+  const sales = data(await call('mutation($i:CreateCollectionInput!){createCollection(input:$i){id formats{id fields{id}}}}', { i: { name: 'Ventes', formats: [{ name: 'Vente', color: '#EEF5FF', fields: [{ name: 'Date', kind: 'DATE' }, { name: 'Montant', kind: 'NUMBER' }] }] } }, awa.token)).createCollection;
+  const [saleDate, saleAmount] = sales.formats[0].fields.map((item) => item.id);
+  for (const amount of ['100', '250']) data(await call(entry, { c: sales.id, i: { formatId: sales.formats[0].id, values: [{ fieldId: saleDate, value: '2026-12-01' }, { fieldId: saleAmount, value: amount }] } }, awa.token));
+  data(await call(share, { c: sales.id, u: bruno.user.id, r: 'READER' }, awa.token));
+  const analyse = 'query($c:String!,$i:AnalysisInput!){analyseCollection(collectionId:$c,input:$i){rows{value}}}';
+  const sum = { formatId: sales.formats[0].id, fieldId: saleAmount, dateFieldId: saleDate, groupBy: 'NONE', operation: 'SUM', measureKind: 'EVENT' };
+  assert.equal(data(await call(analyse, { c: sales.id, i: sum }, bruno.token)).analyseCollection.rows[0].value, '350');
+  denied(await call(analyse, { c: sales.id, i: sum }, chloe.token), /not found/i);
+  data(await call('mutation($c:String!,$u:String,$r:CollectionRole!,$f:[String!]){addCollectionMember(collectionId:$c,memberUserId:$u,role:$r,sharedFieldIds:$f){id}}', { c: sales.id, u: bruno.user.id, r: 'READER', f: [saleDate] }, awa.token));
+  denied(await call(analyse, { c: sales.id, i: sum }, bruno.token), /not shared with you/);
   // T52/2: the owner manages saved views; a collaborator sees and uses them but cannot change them.
   const saveView = 'mutation($id:String!,$input:SavedCollectionViewInput!){saveCollectionView(collectionId:$id,input:$input){id savedViews{id name}}}';
   const viewInput = { name: 'Toutes', layout: 'LIST', formatIds: [format.id], columnFieldIds: [format.fields[0].id], sort: 'NEWEST', groupByFormat: false };
