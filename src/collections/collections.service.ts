@@ -37,6 +37,9 @@ export const formatColors = [
   '#FFF2EF', '#F4F8E8', '#F1F2FF', '#EFFAF0',
 ];
 
+/** T60: a data format without a color is stored as plain white, which older apps can display. Several may share it. */
+export const noFormatColor = '#FFFFFF';
+
 const objectTemplates: ObjectModelTemplate[] = [
   { id: 'product', name: 'Product', description: 'A product with measurable characteristics', fields: [
     { id: 'product-name', name: 'Name', kind: FieldKind.TITLE }, { id: 'product-weight', name: 'Weight', kind: FieldKind.NUMBER, unit: 'kg' },
@@ -345,7 +348,7 @@ export class CollectionsService {
 
   private validatedColor(value: string): string {
     const color = value.trim().toUpperCase();
-    if (!formatColors.includes(color)) throw new BadRequestException('Choose a light data format color');
+    if (color !== noFormatColor && !formatColors.includes(color)) throw new BadRequestException('Choose a light data format color');
     return color;
   }
 
@@ -363,7 +366,7 @@ export class CollectionsService {
       const result = this.makeFormat(format);
       const key = result.name.toLocaleLowerCase();
       if (names.has(key)) throw new BadRequestException('Data format names must be unique within a collection');
-      if (colors.has(result.color)) throw new BadRequestException('Each data format needs a different color');
+      if (result.color !== noFormatColor && colors.has(result.color)) throw new BadRequestException('Each data format needs a different color');
       names.add(key);
       colors.add(result.color);
       return result;
@@ -402,7 +405,7 @@ export class CollectionsService {
     if (collection.formats.some((item) => item.name.toLocaleLowerCase() === format.name.toLocaleLowerCase())) {
       throw new BadRequestException('Data format names must be unique within a collection');
     }
-    if (collection.formats.some((item) => item.color === format.color)) {
+    if (format.color !== noFormatColor && collection.formats.some((item) => item.color === format.color)) {
       throw new BadRequestException('Each data format needs a different color');
     }
     const updated = await this.collections.findOneAndUpdate(
@@ -420,7 +423,7 @@ export class CollectionsService {
     if (!collection.formats.some((format) => format.id === formatId)) {
       throw new NotFoundException('Data format not found in this collection');
     }
-    if (collection.formats.some((format) => format.id !== formatId && format.color === color)) {
+    if (color !== noFormatColor && collection.formats.some((format) => format.id !== formatId && format.color === color)) {
       throw new BadRequestException('Each data format needs a different color');
     }
     const updated = await this.collections.findOneAndUpdate(

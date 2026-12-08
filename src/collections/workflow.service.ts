@@ -6,7 +6,7 @@ import { Collection, CollectionField, CollectionFormat, FieldKind } from './coll
 import { Entry } from './entry.schema.js';
 import { CollectionRole } from './collaboration.schema.js';
 import { CollaborationService } from './collaboration.service.js';
-import { formatColors } from './collections.service.js';
+import { formatColors, noFormatColor } from './collections.service.js';
 import { ReminderService } from './reminder.service.js';
 import { WorkflowAssignmentInput, WorkflowDefinitionInput, WorkflowEvent, WorkflowNotification } from './workflow.schema.js';
 import { assertWorkflowRequirements, validateWorkflowDefinition, workflowState } from './workflow.rules.js';
@@ -76,7 +76,7 @@ export class WorkflowService {
     const collection = await this.collection(collectionId, actorUserId, CollectionRole.OWNER);
     const template = templates[templateId as TemplateId];
     if (!template) throw new BadRequestException('Choose a workflow template');
-    if (!formatColors.includes(color) || collection.formats.some((item) => item.color === color)) throw new BadRequestException('Choose an unused pastel color');
+    if (color !== noFormatColor && (!formatColors.includes(color) || collection.formats.some((item) => item.color === color))) throw new BadRequestException('Choose an unused pastel color');
     if (collection.formats.length >= 24) throw new BadRequestException('This collection already has 24 data formats');
     const french = language === 'fr';
     const name = french ? template.fr : template.en;
@@ -95,7 +95,7 @@ export class WorkflowService {
       requirements: states.map((state) => ({ state, fieldIds: [titleFieldId] })),
     } };
     const updated = await this.collections.findOneAndUpdate(
-      { _id: collectionId, 'formats.23': { $exists: false }, 'formats.color': { $ne: color }, 'formats.name': { $ne: name } },
+      { _id: collectionId, 'formats.23': { $exists: false }, ...(color === noFormatColor ? {} : { 'formats.color': { $ne: color } }), 'formats.name': { $ne: name } },
       { $push: { formats: format } }, { returnDocument: 'after', runValidators: true },
     ).exec();
     if (!updated) throw new BadRequestException('Collection changed. Review the new data format');

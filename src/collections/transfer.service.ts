@@ -13,6 +13,7 @@ import { CollaborationService } from './collaboration.service.js';
 import { protectedFields } from './sensitivity.logic.js';
 import { formulaChildKeys } from './formula_nodes.js';
 
+const noFormatColor = '#FFFFFF';
 const colors = ['#EEF5FF', '#EDF9F3', '#FFF5EB', '#F4F0FF', '#FFF0F4', '#EAF8FA', '#FBF7E9', '#F1F8ED', '#F8F0FA', '#F1F5FA', '#FFF7F1', '#EFF8FF', '#FDEFF7', '#EDF7FF', '#F7FBEA', '#FFF0E8', '#EFEFFD', '#E9F8F4', '#FBF1E8', '#F0F8F9', '#FFF2EF', '#F4F8E8', '#F1F2FF', '#EFFAF0'];
 type CopyPlan = { source: Collection; target: Collection; formats: CollectionFormat[]; units: CollectionUnit[]; codeLists: ClassificationList[]; formulas: CollectionFormula[]; entries: Entry[]; relations: EntryRelation[]; conflicts: string[]; colors: Map<string, string> };
 
@@ -175,7 +176,7 @@ export class TransferService implements OnApplicationBootstrap {
     const usedColors = new Set(target.formats.map((item) => item.color));
     const chosenColors = new Map<string, string>();
     for (const format of formats) {
-      const color = !usedColors.has(format.color) ? format.color : colors.find((candidate) => !usedColors.has(candidate));
+      const color = format.color === noFormatColor || !usedColors.has(format.color) ? format.color : colors.find((candidate) => !usedColors.has(candidate));
       if (!color) { conflicts.push('No pastel color is available in the target collection'); continue; }
       usedColors.add(color);
       chosenColors.set(format.id, color);

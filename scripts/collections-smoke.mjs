@@ -140,6 +140,19 @@ try {
     { id: collection.id, input: { name: 'Duplicate shade', color: '#EDF9F3', fields: [{ name: 'Text', kind: 'TEXT' }] } },
     first.token,
   )).errors?.length, 'formats within a collection need distinct colors');
+  // T60: a data format may have no color (plain white) and several may share that choice.
+  const plain = data(await graphql(
+    'mutation($input: CreateCollectionInput!) { createCollection(input: $input) { id formats { id color } } }',
+    { input: { name: 'No color', formats: ['One', 'Two'].map((name) => ({ name, color: '#FFFFFF', fields: [{ name: 'Title', kind: 'TITLE' }] })) } }, first.token,
+  )).createCollection;
+  collectionIds.push(plain.id);
+  assert.deepEqual(plain.formats.map((item) => item.color), ['#FFFFFF', '#FFFFFF']);
+  const uncolored = data(await graphql(
+    'mutation($id: String!, $input: CollectionFormatInput!) { addCollectionFormat(collectionId: $id, input: $input) { formats { id color } } }',
+    { id: plain.id, input: { name: 'Three', color: '#FFFFFF', fields: [{ name: 'Title', kind: 'TITLE' }] } }, first.token,
+  )).addCollectionFormat;
+  const setColor = 'mutation($collectionId: String!, $formatId: String!, $color: String!) { setCollectionFormatColor(collectionId: $collectionId, formatId: $formatId, color: $color) { formats { id color } } }';
+  for (const color of ['#EEF5FF', '#FFFFFF']) assert.equal(data(await graphql(setColor, { collectionId: plain.id, formatId: uncolored.formats[2].id, color }, first.token)).setCollectionFormatColor.formats[2].color, color);
   const reference = extended.formats[1];
   const referenceEntry = data(await graphql(
     'mutation($id: String!, $input: SaveEntryInput!) { createEntry(collectionId: $id, input: $input) { id formatId values { fieldId value } } }',

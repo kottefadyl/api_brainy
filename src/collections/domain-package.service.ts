@@ -8,7 +8,7 @@ import { CollaborationService } from './collaboration.service.js';
 import { CollectionRole } from './collaboration.schema.js';
 import { Collection, CollectionFormat, FieldKind } from './collection.schema.js';
 import { CollectionFieldInput, CollectionUnitInput } from './collection.input.js';
-import { CollectionsService, formatColors } from './collections.service.js';
+import { CollectionsService, formatColors, noFormatColor } from './collections.service.js';
 import { Entry } from './entry.schema.js';
 import { builtInUnits } from './unit_math.js';
 import { StockService } from './stock.service.js';
@@ -242,7 +242,7 @@ export class DomainPackageService {
     const usedColors = new Set(formats.map((item) => item.color));
     for (const format of plan.formats) {
       const wanted = format.color?.toUpperCase();
-      const color = wanted && formatColors.includes(wanted) && !usedColors.has(wanted) ? wanted : formatColors.find((item) => !usedColors.has(item));
+      const color = wanted === noFormatColor ? wanted : wanted && formatColors.includes(wanted) && !usedColors.has(wanted) ? wanted : formatColors.find((item) => !usedColors.has(item));
       if (!color) continue;
       if (wanted && color !== wanted) plan.adjustments.push(m(`${name(format)} uses another colour because its colour is already taken`, `${name(format)} utilise une autre couleur, la sienne étant déjà prise`));
       usedColors.add(color);
